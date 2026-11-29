@@ -500,6 +500,10 @@ export default function ChatScreen() {
     )
   }, [])
   const [categories, setCategories] = useState<Category[]>([])
+  // Server the loaded `categories` (and so `activeChannel`) belong to. Right after a server
+  // switch there is one render with the new activeServer and the previous server's channel;
+  // effects that pair server + channel check this so they never ask for that mix (a 404).
+  const [categoriesServer, setCategoriesServer] = useState("")
   const [roles, setRoles] = useState<RoleGroup[]>([])
   // Roles of each member of the open server, cached so every roster refresh (presence polling,
   // ban, kick, transfer) keeps the panel split by role instead of falling back to "Miembros".
@@ -884,6 +888,7 @@ export default function ChatScreen() {
       // No server selected (e.g. the user has none): clear everything so no mock
       // channel or roster leaks through.
       setCategories([])
+      setCategoriesServer(activeServer)
       setRoles([])
       setActiveChannel("")
       setLoadingChannels(false)
@@ -891,6 +896,7 @@ export default function ChatScreen() {
     }
     if (activeSuspended) {
       setCategories([])
+      setCategoriesServer(activeServer)
       setRoles([])
       setActiveChannel("")
       setLoadingChannels(false)
@@ -917,6 +923,7 @@ export default function ChatScreen() {
       const targetId = pickTarget(cachedCats)
       const cachedMsgs = targetId ? channelCacheRef.current.get(targetId) : undefined
       setCategories(cachedCats)
+      setCategoriesServer(activeServer)
       messagesChannelRef.current = targetId
       setMessages(cachedMsgs ?? [])
       setActiveChannel(targetId)
@@ -936,6 +943,7 @@ export default function ChatScreen() {
         serverCategoriesCacheRef.current.set(activeServer, cats)
         if (!active) return
         setCategories(cats)
+        setCategoriesServer(activeServer)
         // Only (re)pick the channel when we didn't already jump from cache, so a
         // revalidation never yanks the user off the channel they are already reading.
         if (!cachedCats) {
@@ -949,6 +957,7 @@ export default function ChatScreen() {
         if (err instanceof ApiError && err.status === 423) setServerSuspended(activeServer, true)
         if (!cachedCats) {
           setCategories([])
+          setCategoriesServer(activeServer)
           setActiveChannel("")
           setLoadingChannels(false)
         }
@@ -1623,6 +1632,7 @@ export default function ChatScreen() {
     try {
       const history = await getNotificationHistory(ids)
       setNotifItems(history.items)
+      setBellMentions(countBellMentions(history.items))
       setNotifDays(history.days)
       // Nombres de canal: el servidor abierto ya los tiene; el resto se pide una vez por servidor.
       const names: Record<string, string> = {}
@@ -1659,7 +1669,31 @@ export default function ChatScreen() {
     }
     if (isNarrow) setMobilePane("chat")
   }
+  // Unread mentions counted from /unread: every unread mention, however old. The bell must
+  // not promise more than the notification center lists (only the last `notifDays` days and
+  // the channels the user can still read), so its count comes from that same history.
   const pendingMentions = servers.reduce((total, s) => total + serverUnread(s).mentions, 0)
+  const [bellMentions, setBellMentions] = useState(0)
+  const countBellMentions = (items: AppNotification[]) =>
+    items.filter((n) => n.unread && n.channelId !== viewedRef.current).length
+  useEffect(() => {
+    // No unread mention anywhere: nothing to look up. Otherwise the history is fetched
+    // only when the total changes (the periodic /unread refresh keeps it the same).
+    if (pendingMentions === 0 || !realServerIds) {
+      setBellMentions(0)
+      return
+    }
+    let active = true
+    getNotificationHistory(realServerIds.split(","))
+      .then((history) => {
+        if (active) setBellMentions(countBellMentions(history.items))
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingMentions, realServerIds])
 
   // HU-4/HU-5 gating: load the current user's admin permissions for the active
   // real server, so the banner config and role manager can be surfaced to
@@ -2960,7 +2994,10 @@ export default function ChatScreen() {
   // (messagesStatus). Al cambiar de canal se resetea y se descartan las
   // respuestas que lleguen tarde de un canal anterior (permsChannelRef).
   useEffect(() => {
-    const real = isRealServerId(activeServer) && UUID_RE.test(activeChannel)
+    // The channel must be one of the active server's: right after a switch it can still be
+    // the previous server's, and /servers/{new}/channels/{old}/... is a 404.
+    const real =
+      isRealServerId(activeServer) && UUID_RE.test(activeChannel) && categoriesServer === activeServer
     if (!real) {
       permsChannelRef.current = ""
       setCanSend(null)
@@ -3006,7 +3043,7 @@ export default function ChatScreen() {
       active = false
       clearInterval(timer)
     }
-  }, [activeServer, activeChannel, messagesStatus])
+  }, [activeServer, activeChannel, categoriesServer, messagesStatus])
 
   // The call we are in keeps using LiveKit's own events (instant mute changes,
   // "(vos)"); every other voice channel shows the presence from the service.
@@ -3745,7 +3782,7 @@ export default function ChatScreen() {
             <PressableScale
               onPress={openNotifications}
               accessibilityLabel={
-                pendingMentions > 0 ? `Notificaciones, ${pendingMentions} menciones sin leer` : "Notificaciones"
+                bellMentions > 0 ? `Notificaciones, ${bellMentions} menciones sin leer` : "Notificaciones"
               }
               pressedScale={0.88}
               hoverStyle={{ backgroundColor: "rgba(55,214,192,0.14)", borderColor: "rgba(55,214,192,0.55)" }}
@@ -3761,7 +3798,7 @@ export default function ChatScreen() {
               }}
             >
               <Ionicons name="notifications-outline" size={17} color="#37D6C0" />
-              {pendingMentions > 0 ? (
+              {bellMentions > 0 ? (
                 <View
                   style={{
                     position: "absolute",
