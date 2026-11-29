@@ -98,6 +98,7 @@ import {
   applyMentionSuggestion,
   EMPTY_UNREAD,
 } from "@/lib/api"
+import { newRequestId } from "@/lib/api/trace"
 import type { MentionSuggestion, MentionRole } from "@/lib/api/mentions"
 import type {
   AppNotification,
@@ -2487,6 +2488,18 @@ export default function ChatScreen() {
   const dropServerLocallyRef = useRef(dropServerLocally)
   dropServerLocallyRef.current = dropServerLocally
 
+  // Idempotency key for the message being sent: reused when the user manually re-sends the exact
+  // same payload after an error, so the backend dedupes instead of creating a duplicate. Cleared
+  // on success; a different payload discards it. `signature` captures the full semantic payload
+  // (the same fields the backend dedupes on) so only an identical re-send reuses the key.
+  const pendingIdempotencyKey = useRef<{ signature: string; key: string } | null>(null)
+
+  // A key must never carry across channels: switching channels is a different message, so drop any
+  // pending key when the active channel changes.
+  useEffect(() => {
+    pendingIdempotencyKey.current = null
+  }, [activeChannel])
+
   const handleSend = async () => {
     const text = input.trim()
     if (!text) return
@@ -2506,18 +2519,40 @@ export default function ChatScreen() {
       setBannerError(MENTION_FORBIDDEN_MESSAGE)
       return
     }
+    // "@nombre" se convierte en el id del miembro: así el backend sabe a quién se mencionó.
+    const mentionIds = extractMentionIds(
+      text,
+      roles.flatMap((r) => r.members),
+      user?.id,
+    )
+    // Reuse the key only for a manual re-send of the exact same payload (after an error); any
+    // change discards it. The signature mirrors what the backend dedupes on (content + serverId +
+    // sorted mentions + sorted role mentions + mention_everyone). The key lives until the send
+    // succeeds.
+    const signature = JSON.stringify({
+      content: text,
+      serverId: activeServer,
+      mentions: [...mentionIds].sort(),
+      roleMentions: [...roleMentionIds].sort(),
+      mentionEveryone: everyone,
+    })
+    let idempotencyKey: string
+    if (pendingIdempotencyKey.current && pendingIdempotencyKey.current.signature === signature) {
+      idempotencyKey = pendingIdempotencyKey.current.key
+    } else {
+      idempotencyKey = newRequestId()
+      pendingIdempotencyKey.current = { signature, key: idempotencyKey }
+    }
     try {
       const msg = await sendMessage(activeChannel, text, user?.name, {
         serverId: activeServer,
         roleMentions: roleMentionIds,
         mentionEveryone: everyone,
-        // "@nombre" se convierte en el id del miembro: así el backend sabe a quién se mencionó.
-        mentions: extractMentionIds(
-          text,
-          roles.flatMap((r) => r.members),
-          user?.id,
-        ),
+        mentions: mentionIds,
+        idempotencyKey,
       })
+      // Sent: the next message starts a new idempotency key.
+      pendingIdempotencyKey.current = null
       sentIds.current.add(msg.id)
       forceScrollRef.current = true
       nearBottomRef.current = true
