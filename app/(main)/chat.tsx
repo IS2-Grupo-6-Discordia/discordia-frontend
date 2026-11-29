@@ -821,6 +821,7 @@ export default function ChatScreen() {
   // Moderation (HU-25 ban / HU-26 revoke / HU-59 kick). The caller's permissions in the
   // active server decide which controls show up; the backend checks again.
   const [myPerms, setMyPerms] = useState<MyServerPermissions | null>(null)
+  const [permsVersion, setPermsVersion] = useState(0)
   const [banTarget, setBanTarget] = useState<{ id: string; name: string } | null>(null)
   const [kickTarget, setKickTarget] = useState<{ id: string; name: string } | null>(null)
   const [kickBusy, setKickBusy] = useState(false)
@@ -1667,6 +1668,8 @@ export default function ChatScreen() {
   // stays empty, so the UI falls back to owner-only gating.
   useEffect(() => {
     setMemberPermissions([])
+  }, [activeServer])
+  useEffect(() => {
     if (!activeServer || !isRealServerId(activeServer) || !user?.id) return
     let active = true
     getMemberPermissions(activeServer, user.id)
@@ -1679,7 +1682,7 @@ export default function ChatScreen() {
     return () => {
       active = false
     }
-  }, [activeServer, user?.id])
+  }, [activeServer, user?.id, permsVersion])
 
   // HU-7: when a real server becomes active, check for a pending ownership
   // transfer relevant to the caller. The recipient of a pending transfer sees a
@@ -1705,6 +1708,8 @@ export default function ChatScreen() {
   useEffect(() => {
     setMyPerms(null)
     setMyMutedUntil(null)
+  }, [activeServer])
+  useEffect(() => {
     if (!activeServer || !isRealServerId(activeServer)) return
     let active = true
     getMyServerPermissions(activeServer)
@@ -1717,7 +1722,7 @@ export default function ChatScreen() {
     return () => {
       active = false
     }
-  }, [activeServer])
+  }, [activeServer, permsVersion])
 
   const channel = categories.flatMap((c) => c.channels).find((c) => c.id === activeChannel)
   // CA3/CA4: estado del compositor del canal abierto. `sendDisabled` solo cuando
@@ -2042,6 +2047,7 @@ export default function ChatScreen() {
       setPendingTransfer(null)
       // Refresh so permissions update: owner_id changes, so the new owner now
       // sees the owner controls; the roster/roles reflect the new owner too.
+      setPermsVersion((v) => v + 1)
       const refreshed = await getServers()
       setServers(refreshed)
       const members = await getServerMembers(activeServer)
@@ -3179,7 +3185,7 @@ export default function ChatScreen() {
           return isTarget ? { ...cat, channels: [...cat.channels, newCh] } : cat
         })
       })
-      setActiveChannel(created.id)
+      if (created.type === "text") setActiveChannel(created.id)
       setCreateChOpen(false)
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
