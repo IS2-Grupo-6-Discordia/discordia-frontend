@@ -175,8 +175,47 @@ const RETRYABLE_PATHS = new Set(["/auth/login", "/auth/login/2fa", "/auth/oauth/
 const TRANSIENT_STATUSES = new Set([429, 502, 503, 504])
 const RETRY_DELAYS_MS = [1_500, 3_000, 5_000, 8_000]
 
+const READ_RETRY_STATUSES = new Set([500, 502, 503, 504])
+const READ_RETRY_DELAYS_MS = [700, 2_000, 4_000]
+const MAX_CONCURRENT_READS = 6
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+let readsInFlight = 0
+const readQueue: (() => void)[] = []
+
+async function withReadSlot<T>(run: () => Promise<T>): Promise<T> {
+  if (readsInFlight >= MAX_CONCURRENT_READS) {
+    await new Promise<void>((resolve) => readQueue.push(resolve))
+  } else {
+    readsInFlight++
+  }
+  try {
+    return await run()
+  } finally {
+    const next = readQueue.shift()
+    if (next) next()
+    else readsInFlight--
+  }
+}
+
+async function sendRead(send: () => Promise<Response>): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const last = attempt >= READ_RETRY_DELAYS_MS.length
+    let res: Response
+    try {
+      res = await withReadSlot(send)
+    } catch (err) {
+      if (last || !(err instanceof TypeError)) throw err
+      await sleep(READ_RETRY_DELAYS_MS[attempt])
+      continue
+    }
+    const retry = READ_RETRY_STATUSES.has(res.status) || (res.status === 429 && (await isTransient(res)))
+    if (last || !retry) return res
+    await sleep(READ_RETRY_DELAYS_MS[attempt])
+  }
 }
 
 async function isTransient(res: Response): Promise<boolean> {
@@ -277,7 +316,8 @@ async function authorizedFetch(
     if (token) headers["Authorization"] = `Bearer ${token}`
     return fetchWithTimeout(`${API_BASE}${path}`, { ...init, headers }, timeoutMs)
   }
-  const send = () => sendWithRetries(sendOnce, RETRYABLE_PATHS.has(path))
+  const isRead = (init.method ?? "GET").toUpperCase() === "GET"
+  const send = () => (isRead && !RETRYABLE_PATHS.has(path) ? sendRead(sendOnce) : sendWithRetries(sendOnce, RETRYABLE_PATHS.has(path)))
 
   const sentToken = token
   let res = await send()

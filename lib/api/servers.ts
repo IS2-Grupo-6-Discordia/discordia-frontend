@@ -1,6 +1,6 @@
 import { File as NativeFile } from "expo-file-system"
 import { getUsersBatch } from "./auth"
-import { api, apiUpload, ApiError } from "./client"
+import { api, apiUpload, ApiError, RequestTimeoutError } from "./client"
 import type {
   Server,
   Category,
@@ -409,11 +409,36 @@ export async function joinServer(
     }
   }
 
-  const res = await api<BackendJoinedServerOut>(
-    `/invites/${encodeURIComponent(code)}/join`,
-    { method: "POST" },
-  )
-  return { server: toServer(res), joined: res.joined }
+  const known = await getServers()
+    .then((list) => new Set(list.map((s) => s.id)))
+    .catch(() => null)
+  let failedTransiently = false
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await api<BackendJoinedServerOut>(
+        `/invites/${encodeURIComponent(code)}/join`,
+        { method: "POST" },
+      )
+      return { server: toServer(res), joined: res.joined }
+    } catch (err) {
+      const transient = isTransientFailure(err)
+      failedTransiently ||= transient
+      if (failedTransiently && known) {
+        const joined = await getServers()
+          .then((list) => list.find((s) => !known.has(s.id)))
+          .catch(() => undefined)
+        if (joined) return { server: joined, joined: true }
+      }
+      if (!transient || attempt >= JOIN_RETRY_DELAYS_MS.length) throw err
+      await new Promise((resolve) => setTimeout(resolve, JOIN_RETRY_DELAYS_MS[attempt]))
+    }
+  }
+}
+
+const JOIN_RETRY_DELAYS_MS = [1_500, 3_000]
+
+function isTransientFailure(err: unknown): boolean {
+  return (err instanceof ApiError && err.status >= 500) || err instanceof RequestTimeoutError || err instanceof TypeError
 }
 
 // HU-5: leave a server. Backend returns 204 No Content on success.
