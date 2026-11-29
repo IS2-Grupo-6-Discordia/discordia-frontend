@@ -19,6 +19,7 @@ export default function ChangeEmail() {
   const [password, setPassword] = useState("")
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Notice>(null)
+  const [touched, setTouched] = useState(false)
 
   const exit = () => (router.canGoBack() ? router.back() : router.replace("/(main)/account"))
   const back = () => {
@@ -36,9 +37,13 @@ export default function ChangeEmail() {
   }
 
   const target = newEmail.trim().toLowerCase()
-  const emailOk = EMAIL_RE.test(target) && target !== user?.email
+  const sameEmail = target !== "" && target === user?.email?.toLowerCase()
+  const emailOk = EMAIL_RE.test(target) && !sameEmail
+  const emailHint =
+    target === "" ? "" : sameEmail ? "Ese ya es el email de tu cuenta." : touched && !EMAIL_RE.test(target) ? "Escribí un email válido, por ejemplo vos@ejemplo.com." : ""
 
   const toPassword = () => {
+    setTouched(true)
     if (!emailOk) return
     setNotice(null)
     setStep(2)
@@ -103,8 +108,13 @@ export default function ChangeEmail() {
               autoCorrect={false}
               autoFocus
               onSubmitEditing={toPassword}
-              containerStyle={{ marginBottom: 14 }}
+              onBlur={() => setTouched(true)}
+              error={emailHint !== ""}
+              containerStyle={{ marginBottom: emailHint ? 6 : 14 }}
             />
+            {emailHint ? (
+              <Text style={{ color: "#FF9E94", fontSize: 11.5, marginBottom: 10 }}>{emailHint}</Text>
+            ) : null}
             <PrimaryButton label="Continuar" onPress={toPassword} disabled={!emailOk} />
           </>
         ) : (

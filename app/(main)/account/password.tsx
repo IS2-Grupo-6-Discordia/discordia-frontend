@@ -45,7 +45,8 @@ export default function ChangePassword() {
 
   const strong = Object.values(passwordChecks(next)).every(Boolean)
   const mismatch = confirm.length > 0 && next !== confirm
-  const canSave = strong && next === confirm
+  const reused = next.length > 0 && next === current
+  const canSave = strong && next === confirm && !reused
 
   const toNew = async () => {
     if (!current || busy) return
@@ -74,7 +75,7 @@ export default function ChangePassword() {
       setConfirm("")
       setStep(3)
     } catch (err) {
-      if (err instanceof ApiError && err.status === 400) {
+      if (err instanceof ApiError && err.status === 400 && friendlyError(err).includes("actual no es correcta")) {
         setCurrent("")
         setStep(1)
       }
@@ -143,6 +144,11 @@ export default function ChangePassword() {
               containerStyle={{ marginBottom: 8 }}
             />
             {next.length > 0 ? <PasswordChecks value={next} /> : null}
+            {reused ? (
+              <Text style={{ color: "#FF9E94", fontSize: 11.5, marginBottom: 10 }}>
+                La contraseña nueva tiene que ser distinta de la actual.
+              </Text>
+            ) : null}
             <AuthField
               label="Repetir nueva contraseña"
               value={confirm}

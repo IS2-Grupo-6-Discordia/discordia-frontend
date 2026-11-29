@@ -220,6 +220,9 @@ export interface SendMessageOptions {
   mentions?: string[]
   roleMentions?: string[]
   mentionEveryone?: boolean
+  // Optional idempotency key: when the same key is retried (same payload) the backend returns the
+  // original message instead of creating a duplicate. Only sent for real channels.
+  idempotencyKey?: string
 }
 
 export async function sendMessage(
@@ -232,6 +235,9 @@ export async function sendMessage(
     if (!options.serverId) throw new Error("sendMessage: falta serverId para un canal real")
     const res = await api<BackendMessage>(`/channels/${channelId}/messages`, {
       method: "POST",
+      ...(options.idempotencyKey
+        ? { headers: { "Idempotency-Key": options.idempotencyKey } }
+        : {}),
       body: JSON.stringify({
         server_id: options.serverId,
         content: text,
