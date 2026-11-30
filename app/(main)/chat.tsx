@@ -4808,11 +4808,17 @@ export default function ChatScreen() {
               !!user?.id &&
               msg.authorId !== user.id &&
               (msg.mentionsEveryone === true || (msg.mentionedUserIds?.includes(user.id) ?? false))
-            const showReport = reportable && Platform.OS === "web" && !isNarrow
             const editable = canEditMessage(msg)
             const deletable = canDeleteMessage(msg)
             const isEditing = editingMessageId === msg.id
-            const showActions = Platform.OS === "web" && !isEditing && hoveredMessage === msg.id
+            const messageMenu: MemberAction[] = isEditing
+              ? []
+              : [
+                  ...(editable ? [{ key: "edit", label: "Editar", icon: "create-outline" as const, onPress: () => startEditMessage(msg) }] : []),
+                  ...(deletable ? [{ key: "delete", label: "Eliminar", icon: "trash-outline" as const, tone: "danger" as const, onPress: () => askDeleteMessage(msg) }] : []),
+                  ...(reportable ? [{ key: "report", label: "Reportar", icon: "flag-outline" as const, tone: "danger" as const, onPress: () => reportMessage(msg) }] : []),
+                ]
+            const showMessageMenu = Platform.OS !== "web" || isNarrow || hoveredMessage === msg.id
             const onLongPressMessage = editable || deletable || reportable ? () => setMessageActionsTarget(msg) : undefined
             const row = (
             <Pressable
@@ -4871,6 +4877,17 @@ export default function ChatScreen() {
                   ) : null}
                   <Text style={{ color: "#8DA8AC", fontSize: 11 }}>{msg.time}</Text>
                   {msg.edited ? <Text style={{ color: "#8DA8AC", fontSize: 11 }}>(editado)</Text> : null}
+                  {messageMenu.length > 0 ? (
+                    <View style={{ marginLeft: "auto", marginVertical: -5, opacity: showMessageMenu ? 1 : 0 }}>
+                      <MemberActionsMenu
+                        memberName={msg.author}
+                        actions={messageMenu}
+                        triggerLabel="Opciones del mensaje"
+                        triggerIcon="ellipsis-horizontal"
+                        triggerSize={26}
+                      />
+                    </View>
+                  ) : null}
                 </View>
                 {isEditing ? (
                   <View style={{ marginTop: 4, gap: 6 }}>
@@ -4971,70 +4988,6 @@ export default function ChatScreen() {
                   </View>
                 ) : null}
               </View>
-              {Platform.OS === "web" && !isNarrow && !isEditing && (editable || deletable || showReport) ? (
-                // Barra de acciones flotante arriba a la derecha (estilo Discord): siempre en el mismo
-                // lugar sin importar el largo del renglón, con botones grandes y su propio hover para
-                // que no se esconda mientras el mouse está encima.
-                <View
-                  {...({
-                    onPointerEnter: () => hoverMessageIn(msg.id),
-                    onPointerLeave: () => hoverMessageOut(msg.id),
-                  } as object)}
-                  pointerEvents={showActions ? "auto" : "none"}
-                  style={{
-                    position: "absolute",
-                    top: -16,
-                    right: 8,
-                    zIndex: 10,
-                    flexDirection: "row",
-                    gap: 2,
-                    padding: 3,
-                    borderRadius: 9,
-                    borderWidth: 1,
-                    borderColor: "#1B2630",
-                    backgroundColor: "#0F1D28",
-                    opacity: showActions ? 1 : 0,
-                    shadowColor: "#000",
-                    shadowOpacity: 0.35,
-                    shadowRadius: 10,
-                    shadowOffset: { width: 0, height: 4 },
-                  }}
-                >
-                  {editable ? (
-                    <PressableScale
-                      onPress={() => startEditMessage(msg)}
-                      accessibilityLabel="Editar mensaje"
-                      hoverStyle={{ backgroundColor: "rgba(55,214,192,0.16)" }}
-                      style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 7 }}
-                    >
-                      <Ionicons name="create-outline" size={14} color="#8DE9DC" />
-                      <Text style={{ color: "#8DE9DC", fontSize: 12, fontWeight: "700" }}>Editar</Text>
-                    </PressableScale>
-                  ) : null}
-                  {deletable ? (
-                    <PressableScale
-                      onPress={() => askDeleteMessage(msg)}
-                      accessibilityLabel="Eliminar mensaje"
-                      hoverStyle={{ backgroundColor: "rgba(255,127,114,0.18)" }}
-                      style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 7 }}
-                    >
-                      <Ionicons name="trash-outline" size={14} color="#FF9E94" />
-                      <Text style={{ color: "#FF9E94", fontSize: 12, fontWeight: "700" }}>Eliminar</Text>
-                    </PressableScale>
-                  ) : null}
-                  {showReport ? (
-                    <PressableScale
-                      onPress={() => reportMessage(msg)}
-                      accessibilityLabel="Reportar mensaje"
-                      hoverStyle={{ backgroundColor: "rgba(255,127,114,0.18)" }}
-                      style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 7 }}
-                    >
-                      <Ionicons name="flag-outline" size={14} color="#FF9E94" />
-                      <Text style={{ color: "#FF9E94", fontSize: 12, fontWeight: "700" }}>Reportar</Text>
-                    </PressableScale>
-                  ) : null}
-                </View>
-              ) : null}
             </Pressable>
             )
             const dayLabel =daySeparatorLabel(msg, index > 0 ? messages[index - 1] : undefined)
