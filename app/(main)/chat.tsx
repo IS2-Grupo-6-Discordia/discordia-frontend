@@ -446,6 +446,8 @@ export default function ChatScreen() {
   // or the app boots into a phantom server (and its mock channels/messages) even
   // when the user has none.
   const [activeServer, setActiveServer] = useState("")
+  const activeServerRef = useRef(activeServer)
+  activeServerRef.current = activeServer
   const [activeChannel, setActiveChannel] = useState("")
   const [showMembers, setShowMembers] = useState(false)
   const [input, setInput] = useState("")
@@ -2991,6 +2993,37 @@ export default function ChatScreen() {
     onAccessRevoked: (serverId) => {
       const name = servers.find((s) => s.id === serverId)?.name
       void dropServerLocally(serverId, name ? `Ya no tenés acceso a ${name}.` : "Ya no tenés acceso a un servidor.")
+    },
+    onServerUpdated: (serverId, change) => {
+      if (change === "settings") {
+        getServers()
+          .then((list) => {
+            const fresh = list.find((s) => s.id === serverId)
+            if (!fresh) return
+            setServers((prev) =>
+              prev.map((s) =>
+                s.id === serverId ? { ...s, name: fresh.name, iconUrl: fresh.iconUrl, bannerUrl: fresh.bannerUrl } : s,
+              ),
+            )
+          })
+          .catch(() => undefined)
+        return
+      }
+      serverCategoriesCacheRef.current.delete(serverId)
+      if (serverId !== activeServerRef.current) return
+      getCategories(serverId)
+        .then((cats) => {
+          serverCategoriesCacheRef.current.set(serverId, cats)
+          if (activeServerRef.current !== serverId) return
+          setCategories(cats)
+          const channels = cats.flatMap((c) => c.channels)
+          setActiveChannel((current) =>
+            !current || channels.some((c) => c.id === current)
+              ? current
+              : (channels.find((c) => c.type === "text")?.id ?? ""),
+          )
+        })
+        .catch(() => undefined)
     },
     getKnownMessageIds: () => messagesRef.current.map((m) => m.id),
   })
