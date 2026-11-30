@@ -144,6 +144,7 @@ import MemberRolesModal from "@/components/MemberRolesModal"
 import RoleMembersModal from "@/components/RoleMembersModal"
 import ChannelPermissionsModal from "@/components/ChannelPermissionsModal"
 import MemberActionsMenu from "@/components/MemberActionsMenu"
+import RoleShield from "@/components/RoleShield"
 import type { MemberAction } from "@/components/MemberActionsMenu"
 
 const SERVER_NAME_MAX = 100
@@ -259,7 +260,7 @@ function membersToRoleGroups(
   const roleOrder = [...ranked.values()].sort((a, b) => a.position - b.position)
   const colorOf = new Map(roleOrder.map((r, i) => [r.id, ROLE_GROUP_COLORS[i % ROLE_GROUP_COLORS.length]]))
 
-  const toMember = (m: ServerMember, color: string, extraRoles: string[]): Member => ({
+  const toMember = (m: ServerMember, color: string, extraRoles: { name: string; color: string }[]): Member => ({
     id: m.userId,
     name: m.name,
     avatar: m.avatar,
@@ -289,7 +290,7 @@ function membersToRoleGroups(
       continue
     }
     const list = byRole.get(top.id) ?? []
-    list.push(toMember(m, colorOf.get(top.id) ?? PLAIN_MEMBERS_COLOR, others.map((r) => r.name)))
+    list.push(toMember(m, colorOf.get(top.id) ?? PLAIN_MEMBERS_COLOR, others.map((r) => ({ name: r.name, color: colorOf.get(r.id) ?? PLAIN_MEMBERS_COLOR }))))
     byRole.set(top.id, list)
   }
   for (const r of roleOrder) {
@@ -4868,13 +4869,7 @@ export default function ChatScreen() {
                   >
                     {msg.author}
                   </Text>
-                  {authorBadge ? (
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 4, backgroundColor: `${authorBadge.color}22` }}>
-                      <Text style={{ fontSize: 11, fontWeight: "800", color: authorBadge.color, textTransform: "uppercase", letterSpacing: 0.5 }}>
-                        {authorBadge.name}
-                      </Text>
-                    </View>
-                  ) : null}
+                  {authorBadge ? <RoleShield name={authorBadge.name} color={authorBadge.color} /> : null}
                   <Text style={{ color: "#8DA8AC", fontSize: 11 }}>{msg.time}</Text>
                   {msg.edited ? <Text style={{ color: "#8DA8AC", fontSize: 11 }}>(editado)</Text> : null}
                   {messageMenu.length > 0 ? (
@@ -5266,7 +5261,6 @@ export default function ChatScreen() {
                     </Text>
                   </View>
                   {role.members.map((m) => {
-                    const nameColor = role.color === "#8DA8AC" ? "#E6F3F3" : role.color
                     const hovered = hoveredMember === m.id
                     return (
                       <TouchableOpacity
@@ -5296,21 +5290,16 @@ export default function ChatScreen() {
                         </View>
                         <View style={{ flex: 1, minWidth: 0 }}>
                           <View style={{ flexDirection: "row", alignItems: "center", gap: 5, minWidth: 0 }}>
-                            <Text style={{ color: nameColor, fontWeight: "600", fontSize: 12.5, flexShrink: 1 }} numberOfLines={1}>
+                            <Text style={{ color: "#E6F3F3", fontWeight: "600", fontSize: 12.5, flexShrink: 1 }} numberOfLines={1}>
                               {m.name}
                             </Text>
                             {role.owner ? (
-                              <Ionicons name="star" size={11} color={OWNER_COLOR} accessibilityLabel="Dueño del servidor" />
-                            ) : null}
+                              <RoleShield name="Dueño del servidor" color={OWNER_COLOR} icon="star" size={11} />
+                            ) : role.name === PLAIN_MEMBERS_GROUP_NAME && role.color === PLAIN_MEMBERS_COLOR ? null : (
+                              <RoleShield name={role.name} color={role.color} size={12} />
+                            )}
                             {(m.extraRoles ?? []).map((extra) => (
-                              <View
-                                key={extra}
-                                style={{ paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.06)" }}
-                              >
-                                <Text style={{ color: "#8DA8AC", fontSize: 9.5, fontWeight: "700" }} numberOfLines={1}>
-                                  {extra}
-                                </Text>
-                              </View>
+                              <RoleShield key={extra.name} name={extra.name} color={extra.color} size={12} />
                             ))}
                           </View>
                           {/* HU-5 de perfil: el estado personalizado reemplaza la etiqueta de presencia. */}

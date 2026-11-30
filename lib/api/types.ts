@@ -194,7 +194,7 @@ export interface Member {
   status: PresenceStatus
   customStatus?: string | null
   // Other server roles the member holds besides the one their group shows.
-  extraRoles?: string[]
+  extraRoles?: { name: string; color: string }[]
 }
 
 export interface RoleGroup {
