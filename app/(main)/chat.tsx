@@ -452,6 +452,7 @@ export default function ChatScreen() {
   const [activeChannel, setActiveChannel] = useState("")
   const [showMembers, setShowMembers] = useState(false)
   const [input, setInput] = useState("")
+  const [composerFocused, setComposerFocused] = useState(false)
   const { width: windowWidth, height: windowHeight } = useWindowDimensions()
   const isNarrow = windowWidth < NARROW_BREAKPOINT
   // Phones only: which single pane is on screen.
@@ -5115,12 +5116,15 @@ export default function ChatScreen() {
               paddingVertical: 10,
               borderRadius: 12,
               borderWidth: 1,
-              borderColor: "rgba(255,255,255,0.13)",
+              borderColor: composerFocused ? "rgba(55,214,192,0.55)" : "rgba(255,255,255,0.13)",
               backgroundColor: "rgba(255,255,255,0.10)",
+              ...(Platform.OS === "web" ? ({ transition: "border-color 120ms ease" } as object) : {}),
             }}
           >
             <TextInput
               value={input}
+              onFocus={() => setComposerFocused(true)}
+              onBlur={() => setComposerFocused(false)}
               onChangeText={(value) => {
                 setInput(value)
                 setSuggestionIndex(0)
@@ -5129,7 +5133,7 @@ export default function ChatScreen() {
               editable={!sendDisabled}
               placeholder={sendDisabled ? sendDisabledMessage : `Escribí en #${channel?.name ?? ""}`}
               placeholderTextColor="#7F9DA1"
-              style={{ flex: 1, color: "#E6F3F3", fontSize: 12, opacity: sendDisabled ? 0.5 : 1 }}
+              style={{ flex: 1, color: "#E6F3F3", fontSize: 12, opacity: sendDisabled ? 0.5 : 1, ...(Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : {}) }}
               onSubmitEditing={() =>
                 mentionSuggestions.length > 0 ? applySuggestion(mentionSuggestions[selectedSuggestion]) : handleSend()
               }
