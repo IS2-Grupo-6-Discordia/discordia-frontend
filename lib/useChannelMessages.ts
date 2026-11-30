@@ -54,6 +54,7 @@ export interface UseChannelMessagesOptions {
   // A `messages.access_revoked` frame: the user lost access to a server (banned, kicked, or the
   // server was deleted). Mensajes already dropped its channels from this socket.
   onAccessRevoked: (serverId: string) => void
+  onServerUpdated: (serverId: string, change: "settings" | "channels") => void
   // The ids the screen already holds, used to stop reconnect paging on overlap.
   getKnownMessageIds: () => string[]
 }
@@ -66,6 +67,7 @@ export function useChannelMessages({
   onLatestPage,
   onServerSuspended,
   onAccessRevoked,
+  onServerUpdated,
   getKnownMessageIds,
 }: UseChannelMessagesOptions): { status: RealtimeStatus } {
   const [status, setStatus] = useState<RealtimeStatus>("closed")
@@ -85,6 +87,8 @@ export function useChannelMessages({
   onServerSuspendedRef.current = onServerSuspended
   const onAccessRevokedRef = useRef(onAccessRevoked)
   onAccessRevokedRef.current = onAccessRevoked
+  const onServerUpdatedRef = useRef(onServerUpdated)
+  onServerUpdatedRef.current = onServerUpdated
   const knownIdsRef = useRef(getKnownMessageIds)
   knownIdsRef.current = getKnownMessageIds
   const openedOnceRef = useRef(false)
@@ -171,6 +175,12 @@ export function useChannelMessages({
         }
         if (msg.type === "messages.access_revoked") {
           if (typeof msg.server_id === "string") onAccessRevokedRef.current(msg.server_id)
+          return
+        }
+        if (msg.type === "messages.server_updated") {
+          if (typeof msg.server_id === "string" && (msg.change === "settings" || msg.change === "channels")) {
+            onServerUpdatedRef.current(msg.server_id, msg.change)
+          }
           return
         }
         if (msg.type === "error") {
