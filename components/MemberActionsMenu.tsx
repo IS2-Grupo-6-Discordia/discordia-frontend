@@ -33,9 +33,15 @@ export interface MemberAction {
 export default function MemberActionsMenu({
   memberName,
   actions,
+  triggerLabel,
+  triggerIcon = "ellipsis-vertical",
+  triggerSize = 28,
 }: {
   memberName: string
   actions: MemberAction[]
+  triggerLabel?: string
+  triggerIcon?: IoniconName
+  triggerSize?: number
 }) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions()
   const triggerRef = useRef<View>(null)
@@ -95,12 +101,12 @@ export default function MemberActionsMenu({
           openMenu()
         }}
         accessibilityRole="button"
-        accessibilityLabel={`Opciones de ${memberName}`}
+        accessibilityLabel={triggerLabel ?? `Opciones de ${memberName}`}
         accessibilityState={{ expanded: open }}
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
-          width: 28,
-          height: 28,
+          width: triggerSize,
+          height: triggerSize,
           borderRadius: 8,
           alignItems: "center",
           justifyContent: "center",
@@ -111,7 +117,7 @@ export default function MemberActionsMenu({
               : "transparent",
         })}
       >
-        <Ionicons name="ellipsis-vertical" size={15} color={open ? "#37D6C0" : "#8DA8AC"} />
+        <Ionicons name={triggerIcon} size={15} color={open ? "#37D6C0" : "#8DA8AC"} />
       </Pressable>
 
       <Modal visible={open} transparent animationType="none" onRequestClose={() => setOpen(false)}>

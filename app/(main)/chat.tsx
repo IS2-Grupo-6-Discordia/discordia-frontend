@@ -144,6 +144,7 @@ import MemberRolesModal from "@/components/MemberRolesModal"
 import RoleMembersModal from "@/components/RoleMembersModal"
 import ChannelPermissionsModal from "@/components/ChannelPermissionsModal"
 import MemberActionsMenu from "@/components/MemberActionsMenu"
+import RoleShield from "@/components/RoleShield"
 import type { MemberAction } from "@/components/MemberActionsMenu"
 
 const SERVER_NAME_MAX = 100
@@ -259,7 +260,7 @@ function membersToRoleGroups(
   const roleOrder = [...ranked.values()].sort((a, b) => a.position - b.position)
   const colorOf = new Map(roleOrder.map((r, i) => [r.id, ROLE_GROUP_COLORS[i % ROLE_GROUP_COLORS.length]]))
 
-  const toMember = (m: ServerMember, color: string, extraRoles: string[]): Member => ({
+  const toMember = (m: ServerMember, color: string, extraRoles: { name: string; color: string }[]): Member => ({
     id: m.userId,
     name: m.name,
     avatar: m.avatar,
@@ -289,7 +290,7 @@ function membersToRoleGroups(
       continue
     }
     const list = byRole.get(top.id) ?? []
-    list.push(toMember(m, colorOf.get(top.id) ?? PLAIN_MEMBERS_COLOR, others.map((r) => r.name)))
+    list.push(toMember(m, colorOf.get(top.id) ?? PLAIN_MEMBERS_COLOR, others.map((r) => ({ name: r.name, color: colorOf.get(r.id) ?? PLAIN_MEMBERS_COLOR }))))
     byRole.set(top.id, list)
   }
   for (const r of roleOrder) {
@@ -446,9 +447,12 @@ export default function ChatScreen() {
   // or the app boots into a phantom server (and its mock channels/messages) even
   // when the user has none.
   const [activeServer, setActiveServer] = useState("")
+  const activeServerRef = useRef(activeServer)
+  activeServerRef.current = activeServer
   const [activeChannel, setActiveChannel] = useState("")
   const [showMembers, setShowMembers] = useState(false)
   const [input, setInput] = useState("")
+  const [composerFocused, setComposerFocused] = useState(false)
   const { width: windowWidth, height: windowHeight } = useWindowDimensions()
   const isNarrow = windowWidth < NARROW_BREAKPOINT
   // Phones only: which single pane is on screen.
@@ -1436,12 +1440,14 @@ export default function ChatScreen() {
     return map
   }, [roles])
   // Etiqueta junto al nombre en cada mensaje: el rol más alto del autor (el grupo en el que aparece
-  // en la lista de miembros). El dueño solo se marca en la lista de miembros, no en los mensajes, y
-  // los miembros sin rol propio no llevan etiqueta.
+  // en la lista de miembros). Los miembros sin rol propio no llevan etiqueta.
   const authorBadgeById = useMemo(() => {
-    const map = new Map<string, { name: string; color: string }>()
+    const map = new Map<string, { name: string; color: string; owner?: boolean }>()
     for (const group of roles) {
-      if (group.owner) continue
+      if (group.owner) {
+        for (const m of group.members) map.set(m.id, { name: "Dueño del servidor", color: OWNER_COLOR, owner: true })
+        continue
+      }
       if (group.name === PLAIN_MEMBERS_GROUP_NAME && group.color === PLAIN_MEMBERS_COLOR) continue
       for (const m of group.members) map.set(m.id, { name: group.name, color: group.color })
     }
@@ -2991,6 +2997,37 @@ export default function ChatScreen() {
     onAccessRevoked: (serverId) => {
       const name = servers.find((s) => s.id === serverId)?.name
       void dropServerLocally(serverId, name ? `Ya no tenés acceso a ${name}.` : "Ya no tenés acceso a un servidor.")
+    },
+    onServerUpdated: (serverId, change) => {
+      if (change === "settings") {
+        getServers()
+          .then((list) => {
+            const fresh = list.find((s) => s.id === serverId)
+            if (!fresh) return
+            setServers((prev) =>
+              prev.map((s) =>
+                s.id === serverId ? { ...s, name: fresh.name, iconUrl: fresh.iconUrl, bannerUrl: fresh.bannerUrl } : s,
+              ),
+            )
+          })
+          .catch(() => undefined)
+        return
+      }
+      serverCategoriesCacheRef.current.delete(serverId)
+      if (serverId !== activeServerRef.current) return
+      getCategories(serverId)
+        .then((cats) => {
+          serverCategoriesCacheRef.current.set(serverId, cats)
+          if (activeServerRef.current !== serverId) return
+          setCategories(cats)
+          const channels = cats.flatMap((c) => c.channels)
+          setActiveChannel((current) =>
+            !current || channels.some((c) => c.id === current)
+              ? current
+              : (channels.find((c) => c.type === "text")?.id ?? ""),
+          )
+        })
+        .catch(() => undefined)
     },
     getKnownMessageIds: () => messagesRef.current.map((m) => m.id),
   })
@@ -4775,11 +4812,17 @@ export default function ChatScreen() {
               !!user?.id &&
               msg.authorId !== user.id &&
               (msg.mentionsEveryone === true || (msg.mentionedUserIds?.includes(user.id) ?? false))
-            const showReport = reportable && Platform.OS === "web" && !isNarrow
             const editable = canEditMessage(msg)
             const deletable = canDeleteMessage(msg)
             const isEditing = editingMessageId === msg.id
-            const showActions = Platform.OS === "web" && !isEditing && hoveredMessage === msg.id
+            const messageMenu: MemberAction[] = isEditing
+              ? []
+              : [
+                  ...(editable ? [{ key: "edit", label: "Editar", icon: "create-outline" as const, onPress: () => startEditMessage(msg) }] : []),
+                  ...(deletable ? [{ key: "delete", label: "Eliminar", icon: "trash-outline" as const, tone: "danger" as const, onPress: () => askDeleteMessage(msg) }] : []),
+                  ...(reportable ? [{ key: "report", label: "Reportar", icon: "flag-outline" as const, tone: "danger" as const, onPress: () => reportMessage(msg) }] : []),
+                ]
+            const showMessageMenu = Platform.OS !== "web" || isNarrow || hoveredMessage === msg.id
             const onLongPressMessage = editable || deletable || reportable ? () => setMessageActionsTarget(msg) : undefined
             const row = (
             <Pressable
@@ -4791,8 +4834,8 @@ export default function ChatScreen() {
               }}
               {...(Platform.OS === "web"
                 ? {
-                    onHoverIn: () => hoverMessageIn(msg.id),
-                    onHoverOut: () => hoverMessageOut(msg.id),
+                    onPointerEnter: () => hoverMessageIn(msg.id),
+                    onPointerLeave: () => hoverMessageOut(msg.id),
                   }
                 : {})}
               style={{
@@ -4830,11 +4873,11 @@ export default function ChatScreen() {
                     {msg.author}
                   </Text>
                   {authorBadge ? (
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 4, backgroundColor: `${authorBadge.color}22` }}>
-                      <Text style={{ fontSize: 11, fontWeight: "800", color: authorBadge.color, textTransform: "uppercase", letterSpacing: 0.5 }}>
-                        {authorBadge.name}
-                      </Text>
-                    </View>
+                    "owner" in authorBadge && authorBadge.owner ? (
+                      <RoleShield name={authorBadge.name} color={authorBadge.color} icon="star" size={12} />
+                    ) : (
+                      <RoleShield name={authorBadge.name} color={authorBadge.color} />
+                    )
                   ) : null}
                   <Text style={{ color: "#8DA8AC", fontSize: 11 }}>{msg.time}</Text>
                   {msg.edited ? <Text style={{ color: "#8DA8AC", fontSize: 11 }}>(editado)</Text> : null}
@@ -4938,68 +4981,15 @@ export default function ChatScreen() {
                   </View>
                 ) : null}
               </View>
-              {Platform.OS === "web" && !isNarrow && !isEditing && (editable || deletable || showReport) ? (
-                // Barra de acciones flotante arriba a la derecha (estilo Discord): siempre en el mismo
-                // lugar sin importar el largo del renglón, con botones grandes y su propio hover para
-                // que no se esconda mientras el mouse está encima.
-                <View
-                  {...({
-                    onPointerEnter: () => hoverMessageIn(msg.id),
-                    onPointerLeave: () => hoverMessageOut(msg.id),
-                  } as object)}
-                  pointerEvents={showActions ? "auto" : "none"}
-                  style={{
-                    position: "absolute",
-                    top: -16,
-                    right: 8,
-                    zIndex: 10,
-                    flexDirection: "row",
-                    gap: 2,
-                    padding: 3,
-                    borderRadius: 9,
-                    borderWidth: 1,
-                    borderColor: "#1B2630",
-                    backgroundColor: "#0F1D28",
-                    opacity: showActions ? 1 : 0,
-                    shadowColor: "#000",
-                    shadowOpacity: 0.35,
-                    shadowRadius: 10,
-                    shadowOffset: { width: 0, height: 4 },
-                  }}
-                >
-                  {editable ? (
-                    <PressableScale
-                      onPress={() => startEditMessage(msg)}
-                      accessibilityLabel="Editar mensaje"
-                      hoverStyle={{ backgroundColor: "rgba(55,214,192,0.16)" }}
-                      style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 7 }}
-                    >
-                      <Ionicons name="create-outline" size={14} color="#8DE9DC" />
-                      <Text style={{ color: "#8DE9DC", fontSize: 12, fontWeight: "700" }}>Editar</Text>
-                    </PressableScale>
-                  ) : null}
-                  {deletable ? (
-                    <PressableScale
-                      onPress={() => askDeleteMessage(msg)}
-                      accessibilityLabel="Eliminar mensaje"
-                      hoverStyle={{ backgroundColor: "rgba(255,127,114,0.18)" }}
-                      style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 7 }}
-                    >
-                      <Ionicons name="trash-outline" size={14} color="#FF9E94" />
-                      <Text style={{ color: "#FF9E94", fontSize: 12, fontWeight: "700" }}>Eliminar</Text>
-                    </PressableScale>
-                  ) : null}
-                  {showReport ? (
-                    <PressableScale
-                      onPress={() => reportMessage(msg)}
-                      accessibilityLabel="Reportar mensaje"
-                      hoverStyle={{ backgroundColor: "rgba(255,127,114,0.18)" }}
-                      style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 7 }}
-                    >
-                      <Ionicons name="flag-outline" size={14} color="#FF9E94" />
-                      <Text style={{ color: "#FF9E94", fontSize: 12, fontWeight: "700" }}>Reportar</Text>
-                    </PressableScale>
-                  ) : null}
+              {messageMenu.length > 0 ? (
+                <View style={{ alignSelf: "center", opacity: showMessageMenu ? 1 : 0 }}>
+                  <MemberActionsMenu
+                    memberName={msg.author}
+                    actions={messageMenu}
+                    triggerLabel="Opciones del mensaje"
+                    triggerIcon="ellipsis-horizontal"
+                    triggerSize={28}
+                  />
                 </View>
               ) : null}
             </Pressable>
@@ -5126,13 +5116,15 @@ export default function ChatScreen() {
               paddingVertical: 10,
               borderRadius: 12,
               borderWidth: 1,
-              borderColor: "rgba(255,255,255,0.13)",
+              borderColor: composerFocused ? "rgba(55,214,192,0.55)" : "rgba(255,255,255,0.13)",
               backgroundColor: "rgba(255,255,255,0.10)",
+              ...(Platform.OS === "web" ? ({ transition: "border-color 120ms ease" } as object) : {}),
             }}
           >
-            <Text style={{ color: "#8DA8AC", opacity: 0.7 }}>＋</Text>
             <TextInput
               value={input}
+              onFocus={() => setComposerFocused(true)}
+              onBlur={() => setComposerFocused(false)}
               onChangeText={(value) => {
                 setInput(value)
                 setSuggestionIndex(0)
@@ -5141,7 +5133,7 @@ export default function ChatScreen() {
               editable={!sendDisabled}
               placeholder={sendDisabled ? sendDisabledMessage : `Escribí en #${channel?.name ?? ""}`}
               placeholderTextColor="#7F9DA1"
-              style={{ flex: 1, color: "#E6F3F3", fontSize: 12, opacity: sendDisabled ? 0.5 : 1 }}
+              style={{ flex: 1, color: "#E6F3F3", fontSize: 12, opacity: sendDisabled ? 0.5 : 1, ...(Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : {}) }}
               onSubmitEditing={() =>
                 mentionSuggestions.length > 0 ? applySuggestion(mentionSuggestions[selectedSuggestion]) : handleSend()
               }
@@ -5281,7 +5273,6 @@ export default function ChatScreen() {
                     </Text>
                   </View>
                   {role.members.map((m) => {
-                    const nameColor = role.color === "#8DA8AC" ? "#E6F3F3" : role.color
                     const hovered = hoveredMember === m.id
                     return (
                       <TouchableOpacity
@@ -5311,21 +5302,16 @@ export default function ChatScreen() {
                         </View>
                         <View style={{ flex: 1, minWidth: 0 }}>
                           <View style={{ flexDirection: "row", alignItems: "center", gap: 5, minWidth: 0 }}>
-                            <Text style={{ color: nameColor, fontWeight: "600", fontSize: 12.5, flexShrink: 1 }} numberOfLines={1}>
+                            <Text style={{ color: "#E6F3F3", fontWeight: "600", fontSize: 12.5, flexShrink: 1 }} numberOfLines={1}>
                               {m.name}
                             </Text>
                             {role.owner ? (
-                              <Ionicons name="star" size={11} color={OWNER_COLOR} accessibilityLabel="Dueño del servidor" />
-                            ) : null}
+                              <RoleShield name="Dueño del servidor" color={OWNER_COLOR} icon="star" size={11} />
+                            ) : role.name === PLAIN_MEMBERS_GROUP_NAME && role.color === PLAIN_MEMBERS_COLOR ? null : (
+                              <RoleShield name={role.name} color={role.color} size={12} />
+                            )}
                             {(m.extraRoles ?? []).map((extra) => (
-                              <View
-                                key={extra}
-                                style={{ paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.06)" }}
-                              >
-                                <Text style={{ color: "#8DA8AC", fontSize: 9.5, fontWeight: "700" }} numberOfLines={1}>
-                                  {extra}
-                                </Text>
-                              </View>
+                              <RoleShield key={extra.name} name={extra.name} color={extra.color} size={12} />
                             ))}
                           </View>
                           {/* HU-5 de perfil: el estado personalizado reemplaza la etiqueta de presencia. */}

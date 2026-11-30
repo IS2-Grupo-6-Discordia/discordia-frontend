@@ -1,4 +1,5 @@
 import { Tabs, useRouter, Redirect } from "expo-router"
+import { useRef } from "react"
 import { View, Text, TouchableOpacity, Platform } from "react-native"
 import { useAuth } from "@/context/AuthContext"
 import UserMenu from "@/components/UserMenu"
@@ -13,6 +14,8 @@ export default function MainLayout() {
   const { isLoggedIn, isLoading } = useAuth()
   const wake = useWakeState()
   const router = useRouter()
+  // Whether the app (and so VoiceProvider) has already been shown; see the wake check below.
+  const appShown = useRef(false)
 
   // Al recargar una ruta protegida (p. ej. /(main)/chat) este layout corre antes
   // que index.tsx, así que también hay que esperar la rehidratación acá: si no,
@@ -21,7 +24,11 @@ export default function MainLayout() {
     return <SessionSplash />
   }
 
-  if (wake === "waking") {
+  // Only the first wake-up holds the app behind the splash. The root layout wakes the
+  // backends again every time the tab comes back after a while; swapping the app for the
+  // splash then would unmount VoiceProvider, which hangs up the call (and drops the chat
+  // state). Once the app has been shown, a later wake-up runs in the background.
+  if (wake === "waking" && !appShown.current) {
     return <SessionSplash message="Estamos despertando el servidor. La primera vez puede tardar hasta un minuto." />
   }
 
@@ -30,6 +37,8 @@ export default function MainLayout() {
   if (!isLoggedIn) {
     return <Redirect href="/(auth)/login" />
   }
+
+  appShown.current = true
 
   return (
     <VoiceProvider>
