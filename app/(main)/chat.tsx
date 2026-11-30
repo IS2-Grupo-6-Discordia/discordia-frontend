@@ -4872,17 +4872,6 @@ export default function ChatScreen() {
                   {authorBadge ? <RoleShield name={authorBadge.name} color={authorBadge.color} /> : null}
                   <Text style={{ color: "#8DA8AC", fontSize: 11 }}>{msg.time}</Text>
                   {msg.edited ? <Text style={{ color: "#8DA8AC", fontSize: 11 }}>(editado)</Text> : null}
-                  {messageMenu.length > 0 ? (
-                    <View style={{ marginLeft: "auto", marginVertical: -5, opacity: showMessageMenu ? 1 : 0 }}>
-                      <MemberActionsMenu
-                        memberName={msg.author}
-                        actions={messageMenu}
-                        triggerLabel="Opciones del mensaje"
-                        triggerIcon="ellipsis-horizontal"
-                        triggerSize={26}
-                      />
-                    </View>
-                  ) : null}
                 </View>
                 {isEditing ? (
                   <View style={{ marginTop: 4, gap: 6 }}>
@@ -4983,6 +4972,17 @@ export default function ChatScreen() {
                   </View>
                 ) : null}
               </View>
+              {messageMenu.length > 0 ? (
+                <View style={{ alignSelf: "center", opacity: showMessageMenu ? 1 : 0 }}>
+                  <MemberActionsMenu
+                    memberName={msg.author}
+                    actions={messageMenu}
+                    triggerLabel="Opciones del mensaje"
+                    triggerIcon="ellipsis-horizontal"
+                    triggerSize={28}
+                  />
+                </View>
+              ) : null}
             </Pressable>
             )
             const dayLabel =daySeparatorLabel(msg, index > 0 ? messages[index - 1] : undefined)
