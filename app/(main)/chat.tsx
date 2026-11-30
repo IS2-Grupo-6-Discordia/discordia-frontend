@@ -1439,12 +1439,14 @@ export default function ChatScreen() {
     return map
   }, [roles])
   // Etiqueta junto al nombre en cada mensaje: el rol más alto del autor (el grupo en el que aparece
-  // en la lista de miembros). El dueño solo se marca en la lista de miembros, no en los mensajes, y
-  // los miembros sin rol propio no llevan etiqueta.
+  // en la lista de miembros). Los miembros sin rol propio no llevan etiqueta.
   const authorBadgeById = useMemo(() => {
-    const map = new Map<string, { name: string; color: string }>()
+    const map = new Map<string, { name: string; color: string; owner?: boolean }>()
     for (const group of roles) {
-      if (group.owner) continue
+      if (group.owner) {
+        for (const m of group.members) map.set(m.id, { name: "Dueño del servidor", color: OWNER_COLOR, owner: true })
+        continue
+      }
       if (group.name === PLAIN_MEMBERS_GROUP_NAME && group.color === PLAIN_MEMBERS_COLOR) continue
       for (const m of group.members) map.set(m.id, { name: group.name, color: group.color })
     }
@@ -4831,8 +4833,8 @@ export default function ChatScreen() {
               }}
               {...(Platform.OS === "web"
                 ? {
-                    onHoverIn: () => hoverMessageIn(msg.id),
-                    onHoverOut: () => hoverMessageOut(msg.id),
+                    onPointerEnter: () => hoverMessageIn(msg.id),
+                    onPointerLeave: () => hoverMessageOut(msg.id),
                   }
                 : {})}
               style={{
@@ -4869,7 +4871,13 @@ export default function ChatScreen() {
                   >
                     {msg.author}
                   </Text>
-                  {authorBadge ? <RoleShield name={authorBadge.name} color={authorBadge.color} /> : null}
+                  {authorBadge ? (
+                    "owner" in authorBadge && authorBadge.owner ? (
+                      <RoleShield name={authorBadge.name} color={authorBadge.color} icon="star" size={12} />
+                    ) : (
+                      <RoleShield name={authorBadge.name} color={authorBadge.color} />
+                    )
+                  ) : null}
                   <Text style={{ color: "#8DA8AC", fontSize: 11 }}>{msg.time}</Text>
                   {msg.edited ? <Text style={{ color: "#8DA8AC", fontSize: 11 }}>(editado)</Text> : null}
                 </View>
